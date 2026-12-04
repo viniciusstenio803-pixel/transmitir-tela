@@ -17,7 +17,7 @@ public class MainActivity extends Activity {
     btn = new Button(this);
     btn.setOnClickListener(v -> {
       if (CaptureService.running) { stopService(new Intent(this, CaptureService.class)); h.postDelayed(this::update, 300); return; }
-      if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+      if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS", "android.permission.RECORD_AUDIO"}, 2); else if (Build.VERSION.SDK_INT >= 23) requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, 2);
       startActivityForResult(((MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE)).createScreenCaptureIntent(), 1);
     });
     info = new TextView(this); info.setTextSize(11); info.setTextIsSelectable(true); info.setPadding(0,40,0,40);
