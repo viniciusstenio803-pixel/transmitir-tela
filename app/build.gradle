@@ -12,7 +12,3 @@ android {
   buildTypes { release { signingConfig signingConfigs.debug; minifyEnabled false } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
-dependencies {
-  implementation 'io.github.webrtc-sdk:android:125.6422.04'
-  implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-}
