@@ -42,6 +42,6 @@ public class MainActivity extends Activity {
     if (CaptureService.running) {
       info.setText("Transmitindo!\nStatus: " + CaptureService.status + "\n\nPode sair do app, a transmissão continua.");
       btn.setText("Parar transmissão"); h.postDelayed(this::update, 1500);
-    } else { info.setText(""); btn.setText("2. Transmitir"); }
+    } else { info.setText(readLog()); btn.setText("2. Transmitir"); }
   }
 }
