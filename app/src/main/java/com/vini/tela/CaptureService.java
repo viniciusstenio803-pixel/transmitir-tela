@@ -1,102 +1,79 @@
 package com.vini.tela;
-import android.app.*; import android.content.*; import android.os.*; import android.util.DisplayMetrics;
-import org.json.*; import org.webrtc.*; import okhttp3.*;
-import java.util.*;
+import android.app.*; import android.content.*; import android.graphics.*; import android.hardware.display.*;
+import android.media.*; import android.media.projection.*; import android.os.*; import android.util.*;
+import android.view.*; import android.webkit.*; import java.io.ByteArrayOutputStream; import java.nio.ByteBuffer;
 public class CaptureService extends Service {
-  static boolean inited; static volatile boolean running; static volatile String status = "conectando..."; static String id = "";
-  EglBase egl; PeerConnectionFactory f; VideoCapturer cap; VideoTrack track; SurfaceTextureHelper sth;
-  WebSocket ws; Handler hb = new Handler(Looper.getMainLooper());
-  Map<String, PeerConnection> pcs = new HashMap<>();
+  static volatile boolean running; static volatile String status = "conectando..."; static String id = "";
+  static volatile String frame = ""; static volatile int seq = 0;
+  MediaProjection mp; VirtualDisplay vd; ImageReader ir; HandlerThread ht; WebView wv; WindowManager wm; long lastT;
+  static final String PAGE = "<!doctype html><html><body><script src=\"https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js\"></script><script>"
+    + "var conns=[],last=0;function start(){var p=new Peer(A.id());"
+    + "p.on('open',function(){A.status('pronto, aguardando o computador abrir o link')});"
+    + "p.on('connection',function(c){c.on('open',function(){conns.push(c);A.status('computador conectado')});c.on('close',function(){var i=conns.indexOf(c);if(i>=0)conns.splice(i,1);A.status('computador desconectou')})});"
+    + "p.on('disconnected',function(){setTimeout(function(){try{p.reconnect()}catch(e){}},2000)});"
+    + "p.on('error',function(e){A.status('erro: '+e.type);if(e.type=='unavailable-id'||e.type=='network'||e.type=='server-error'){p.destroy();setTimeout(start,4000)}});}"
+    + "start();setInterval(function(){if(!conns.length)return;var n=A.seq();if(n==last)return;last=n;var f=A.frame();"
+    + "conns.forEach(function(c){try{if(!c.dataChannel||c.dataChannel.bufferedAmount<2000000)c.send(f)}catch(e){}})},80);"
+    + "</script></body></html>";
   public IBinder onBind(Intent i) { return null; }
   public int onStartCommand(Intent intent, int fl, int sid) {
-    try { Runtime.getRuntime().exec(new String[]{"logcat","-c"}).waitFor(); Runtime.getRuntime().exec(new String[]{"logcat","-f",getFilesDir()+"/log.txt","--pid="+android.os.Process.myPid()}); } catch (Exception e) {} NotificationManager nm = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+    try { Runtime.getRuntime().exec(new String[]{"logcat","-c"}).waitFor(); Runtime.getRuntime().exec(new String[]{"logcat","-f",getFilesDir()+"/log.txt","--pid="+android.os.Process.myPid()}); } catch (Exception e) {}
+    NotificationManager nm = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
     Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "t") : new Notification.Builder(this);
     if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel("t","Transmissão",NotificationManager.IMPORTANCE_LOW));
     Notification n = nb.setContentTitle("Transmitindo a tela").setSmallIcon(android.R.drawable.ic_menu_share).build();
     if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, 32); else startForeground(1, n);
-    id = intent.getStringExtra("id");
-    running = true; status = "conectando...";
-    egl = EglBase.create();
-    if (!inited) { PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext()).createInitializationOptions()); inited = true; }
-    f = PeerConnectionFactory.builder()
-      .setVideoEncoderFactory(new SoftwareVideoEncoderFactory())
-      .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext())).createPeerConnectionFactory();
-    cap = new ScreenCapturerAndroid(intent.getParcelableExtra("data"), new android.media.projection.MediaProjection.Callback(){ public void onStop(){ stopSelf(); } });
-    VideoSource src = f.createVideoSource(true);
-    sth = SurfaceTextureHelper.create("cap", egl.getEglBaseContext());
-    cap.initialize(sth, this, src.getCapturerObserver());
+    if (running) return START_NOT_STICKY;
+    id = intent.getStringExtra("id"); running = true; status = "conectando...";
+    mp = ((MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE)).getMediaProjection(intent.getIntExtra("code", 0), (Intent) intent.getParcelableExtra("data"));
+    ht = new HandlerThread("cap"); ht.start(); Handler hd = new Handler(ht.getLooper());
+    mp.registerCallback(new MediaProjection.Callback() { public void onStop() { stopSelf(); } }, hd);
     DisplayMetrics dm = getResources().getDisplayMetrics();
-    int w = dm.widthPixels, h = dm.heightPixels; if (w > 720) { h = h*720/w; w = 720; } w = w/16*16; h = h/16*16;
-    cap.startCapture(w, h, 20);
-    track = f.createVideoTrack("tela", src);
-    connect();
+    int w = dm.widthPixels, h = dm.heightPixels; if (w > 720) { h = h * 720 / w; w = 720; } w &= ~1; h &= ~1;
+    final int W = w, H = h;
+    ir = ImageReader.newInstance(W, H, PixelFormat.RGBA_8888, 2);
+    ir.setOnImageAvailableListener(r -> {
+      Image img = null;
+      try {
+        img = r.acquireLatestImage(); if (img == null) return;
+        long now = SystemClock.uptimeMillis(); if (now - lastT < 90) return; lastT = now;
+        Image.Plane p = img.getPlanes()[0]; ByteBuffer buf = p.getBuffer();
+        int ps = p.getPixelStride(), rs = p.getRowStride();
+        Bitmap bm = Bitmap.createBitmap(rs / ps, H, Bitmap.Config.ARGB_8888); bm.copyPixelsFromBuffer(buf);
+        Bitmap crop = Bitmap.createBitmap(bm, 0, 0, W, H);
+        ByteArrayOutputStream o = new ByteArrayOutputStream(); crop.compress(Bitmap.CompressFormat.JPEG, 55, o);
+        frame = Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP); seq++;
+        if (crop != bm) crop.recycle(); bm.recycle();
+      } catch (Exception e) {} finally { if (img != null) img.close(); }
+    }, hd);
+    vd = mp.createVirtualDisplay("tela", W, H, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, ir.getSurface(), null, hd);
+    startWeb();
     return START_NOT_STICKY;
   }
-  void connect() {
-    String url = "wss://0.peerjs.com/peerjs?key=peerjs&id=" + id + "&token=" + new Random().nextInt(999999) + "&version=1.5.4";
-    ws = new OkHttpClient().newWebSocket(new Request.Builder().url(url).build(), new WebSocketListener() {
-      public void onMessage(WebSocket s, String text) { try { handle(new JSONObject(text)); } catch (Exception e) {} }
-      public void onFailure(WebSocket s, Throwable t, Response r) { status = "sem conexão, tentando de novo..."; if (running) hb.postDelayed(CaptureService.this::connect, 3000); }
-    });
-    hb.postDelayed(beat, 5000);
+  public class Bridge {
+    @JavascriptInterface public String id() { return id; }
+    @JavascriptInterface public String frame() { return frame; }
+    @JavascriptInterface public int seq() { return seq; }
+    @JavascriptInterface public void status(String s) { status = s; }
   }
-  Runnable beat = new Runnable() { public void run() { if (!running) return; ws.send("{\"type\":\"HEARTBEAT\"}"); hb.postDelayed(this, 5000); } };
-  void send(String type, String dst, JSONObject payload) throws JSONException {
-    ws.send(new JSONObject().put("type", type).put("dst", dst).put("payload", payload).toString());
-  }
-  void handle(JSONObject m) throws Exception {
-    String type = m.getString("type");
-    if (type.equals("OPEN")) status = "pronto — aguardando o computador abrir o link";
-    if (type.equals("OFFER")) {
-      JSONObject p = m.getJSONObject("payload"); String src = m.getString("src"); String cid = p.getString("connectionId");
-      List<PeerConnection.IceServer> ice = Arrays.asList(
-        PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-        PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer());
-      PeerConnection.RTCConfiguration cfg = new PeerConnection.RTCConfiguration(ice);
-      cfg.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
-      PeerConnection pc = f.createPeerConnection(cfg, new PeerConnection.Observer() {
-        public void onIceCandidate(IceCandidate c) { try { send("CANDIDATE", src, new JSONObject().put("type","media").put("connectionId",cid)
-          .put("candidate", new JSONObject().put("candidate",c.sdp).put("sdpMid",c.sdpMid).put("sdpMLineIndex",c.sdpMLineIndex))); } catch (Exception e) {} }
-        public void onIceConnectionChange(PeerConnection.IceConnectionState s) {
-          if (s == PeerConnection.IceConnectionState.CONNECTED) status = "computador conectado ✓";
-          if (s == PeerConnection.IceConnectionState.DISCONNECTED || s == PeerConnection.IceConnectionState.FAILED) status = "computador desconectou"; }
-        public void onSignalingChange(PeerConnection.SignalingState s) {}
-        public void onIceConnectionReceivingChange(boolean b) {}
-        public void onIceGatheringChange(PeerConnection.IceGatheringState s) {}
-        public void onIceCandidatesRemoved(IceCandidate[] c) {}
-        public void onAddStream(MediaStream s) {}
-        public void onRemoveStream(MediaStream s) {}
-        public void onDataChannel(DataChannel d) {}
-        public void onRenegotiationNeeded() {}
-        public void onAddTrack(RtpReceiver r, MediaStream[] s) {}
-      });
-      pcs.put(cid, pc);
-      pc.setRemoteDescription(new Sdp() { public void onSetSuccess() {
-        for (RtpTransceiver t : pc.getTransceivers()) if (t.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) {
-          t.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY); t.getSender().setTrack(track, false); t.getSender().setStreams(Collections.singletonList("tela")); break; }
-        pc.createAnswer(new Sdp() { public void onCreateSuccess(SessionDescription d) {
-          pc.setLocalDescription(new Sdp(), d);
-          try { send("ANSWER", src, new JSONObject().put("type","media").put("connectionId",cid).put("browser","android")
-            .put("sdp", new JSONObject().put("type","answer").put("sdp", d.description))); } catch (Exception e) {}
-        }}, new MediaConstraints());
-      }}, new SessionDescription(SessionDescription.Type.OFFER, p.getJSONObject("sdp").getString("sdp")));
-    }
-    if (type.equals("CANDIDATE")) {
-      JSONObject p = m.getJSONObject("payload"); PeerConnection pc = pcs.get(p.getString("connectionId"));
-      JSONObject c = p.getJSONObject("candidate");
-      if (pc != null) pc.addIceCandidate(new IceCandidate(c.optString("sdpMid"), c.optInt("sdpMLineIndex"), c.getString("candidate")));
-    }
-  }
-  static class Sdp implements SdpObserver {
-    public void onCreateSuccess(SessionDescription d) {} public void onSetSuccess() {}
-    public void onCreateFailure(String e) {} public void onSetFailure(String e) {}
+  void startWeb() {
+    wm = (WindowManager)getSystemService(WINDOW_SERVICE);
+    wv = new WebView(this);
+    wv.getSettings().setJavaScriptEnabled(true); wv.getSettings().setDomStorageEnabled(true);
+    wv.addJavascriptInterface(new Bridge(), "A");
+    WindowManager.LayoutParams lp = new WindowManager.LayoutParams(1, 1,
+      Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT);
+    lp.gravity = Gravity.TOP | Gravity.START;
+    try { wm.addView(wv, lp); } catch (Exception e) { wm = null; }
+    wv.loadDataWithBaseURL("https://calm-bird-98fe.viniciusstenio803-6e1.workers.dev/", PAGE, "text/html", "utf-8", null);
   }
   public void onDestroy() {
-    running = false; hb.removeCallbacksAndMessages(null);
-    try { if (ws != null) ws.close(1000, "fim"); } catch (Exception e) {}
-    for (PeerConnection pc : pcs.values()) pc.close();
-    try { cap.stopCapture(); } catch (Exception e) {}
-    cap.dispose(); sth.dispose();
+    running = false;
+    try { if (wv != null) { if (wm != null) wm.removeView(wv); wv.destroy(); } } catch (Exception e) {}
+    try { if (vd != null) vd.release(); } catch (Exception e) {}
+    try { if (mp != null) mp.stop(); } catch (Exception e) {}
+    if (ht != null) ht.quitSafely();
     super.onDestroy();
   }
 }
