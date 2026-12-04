@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
       if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
       startActivityForResult(((MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE)).createScreenCaptureIntent(), 1);
     });
-    info = new TextView(this); info.setTextSize(18); info.setPadding(0,40,0,40);
+    info = new TextView(this); info.setTextSize(11); info.setTextIsSelectable(true); info.setPadding(0,40,0,40);
     l.addView(t); l.addView(lk); l.addView(share); l.addView(btn); l.addView(info); setContentView(l);
     try {
       PowerManager pm = (PowerManager)getSystemService(POWER_SERVICE);
@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
         startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
     } catch (Exception e) {}
   }
-  String link() { return BuildConfig.VIEWER + "?id=" + id; }
+  String link() { return BuildConfig.VIEWER + "?id=" + id; } String readLog() { try { StringBuilder sb = new StringBuilder(); for (String s : java.nio.file.Files.readAllLines(new java.io.File(getFilesDir(), "log.txt").toPath())) if (s.contains(" F ") || s.contains(" E ") || s.contains("Check") || s.contains("Exception")) sb.append(s).append("\n"); String r = sb.toString(); return r.length() > 3000 ? r.substring(r.length() - 3000) : r; } catch (Exception e) { return ""; } }
   protected void onResume() { super.onResume(); update(); }
   protected void onActivityResult(int req, int res, Intent data) {
     if (req == 1 && res == RESULT_OK) {
