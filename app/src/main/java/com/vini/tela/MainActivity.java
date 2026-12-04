@@ -17,6 +17,7 @@ public class MainActivity extends Activity {
     btn = new Button(this);
     btn.setOnClickListener(v -> {
       if (CaptureService.running) { stopService(new Intent(this, CaptureService.class)); h.postDelayed(this::update, 300); return; }
+      if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) { Toast.makeText(this, "Ative \"Sobrepor a outros apps\" para o Transmitir Tela e volte", Toast.LENGTH_LONG).show(); startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); return; }
       if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS", "android.permission.RECORD_AUDIO"}, 2); else if (Build.VERSION.SDK_INT >= 23) requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, 2);
       startActivityForResult(((MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE)).createScreenCaptureIntent(), 1);
     });
