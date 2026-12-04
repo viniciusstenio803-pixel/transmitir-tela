@@ -9,7 +9,7 @@ public class CaptureService extends Service {
   Map<String, PeerConnection> pcs = new HashMap<>();
   public IBinder onBind(Intent i) { return null; }
   public int onStartCommand(Intent intent, int fl, int sid) {
-    NotificationManager nm = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+    try { Runtime.getRuntime().exec(new String[]{"logcat","-c"}).waitFor(); Runtime.getRuntime().exec(new String[]{"logcat","-f",getFilesDir()+"/log.txt","--pid="+android.os.Process.myPid()}); } catch (Exception e) {} NotificationManager nm = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
     Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "t") : new Notification.Builder(this);
     if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel("t","Transmissão",NotificationManager.IMPORTANCE_LOW));
     Notification n = nb.setContentTitle("Transmitindo a tela").setSmallIcon(android.R.drawable.ic_menu_share).build();
