@@ -14,7 +14,7 @@ public class CaptureService extends Service {
     if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel("t","Transmissão",NotificationManager.IMPORTANCE_LOW));
     Notification n = nb.setContentTitle("Transmitindo a tela").setSmallIcon(android.R.drawable.ic_menu_share).build();
     if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, 32); else startForeground(1, n);
-    id = "tela-" + Long.toString(Math.abs(new Random().nextLong()), 36).substring(0, 8);
+    id = intent.getStringExtra("id");
     running = true; status = "conectando...";
     egl = EglBase.create();
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext()).createInitializationOptions());
