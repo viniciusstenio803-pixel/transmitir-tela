@@ -3,7 +3,7 @@ import android.app.*; import android.content.*; import android.os.*; import andr
 import org.json.*; import org.webrtc.*; import okhttp3.*;
 import java.util.*;
 public class CaptureService extends Service {
-  static volatile boolean running; static volatile String status = "conectando..."; static String id = "";
+  static boolean inited; static volatile boolean running; static volatile String status = "conectando..."; static String id = "";
   EglBase egl; PeerConnectionFactory f; VideoCapturer cap; VideoTrack track; SurfaceTextureHelper sth;
   WebSocket ws; Handler hb = new Handler(Looper.getMainLooper());
   Map<String, PeerConnection> pcs = new HashMap<>();
@@ -17,17 +17,17 @@ public class CaptureService extends Service {
     id = intent.getStringExtra("id");
     running = true; status = "conectando...";
     egl = EglBase.create();
-    PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext()).createInitializationOptions());
+    if (!inited) { PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext()).createInitializationOptions()); inited = true; }
     f = PeerConnectionFactory.builder()
-      .setVideoEncoderFactory(new DefaultVideoEncoderFactory(egl.getEglBaseContext(), true, true))
+      .setVideoEncoderFactory(new SoftwareVideoEncoderFactory())
       .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext())).createPeerConnectionFactory();
     cap = new ScreenCapturerAndroid(intent.getParcelableExtra("data"), new android.media.projection.MediaProjection.Callback(){ public void onStop(){ stopSelf(); } });
     VideoSource src = f.createVideoSource(true);
     sth = SurfaceTextureHelper.create("cap", egl.getEglBaseContext());
     cap.initialize(sth, this, src.getCapturerObserver());
     DisplayMetrics dm = getResources().getDisplayMetrics();
-    int w = dm.widthPixels, h = dm.heightPixels; if (w > 1080) { h = h*1080/w; w = 1080; }
-    cap.startCapture(w & ~1, h & ~1, 30);
+    int w = dm.widthPixels, h = dm.heightPixels; if (w > 720) { h = h*720/w; w = 720; } w = w/16*16; h = h/16*16;
+    cap.startCapture(w, h, 20);
     track = f.createVideoTrack("tela", src);
     connect();
     return START_NOT_STICKY;
