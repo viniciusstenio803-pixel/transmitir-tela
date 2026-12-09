@@ -7,7 +7,8 @@ public class CaptureService extends Service {
   static volatile String frame = ""; static volatile int seq = 0;
   MediaProjection mp; VirtualDisplay vd; ImageReader ir; HandlerThread ht; WebView wv; WindowManager wm; long lastT;
   static final String PAGE = "<!doctype html><html><body><script src=\"https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js\"></script><script>"
-    + "var conns=[],last=0;function start(){var p=new Peer(A.id());"
+    + "var ICE=[{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:stun.relay.metered.ca:80'},{urls:['turn:global.relay.metered.ca:80','turn:global.relay.metered.ca:80?transport=tcp','turn:global.relay.metered.ca:443','turns:global.relay.metered.ca:443?transport=tcp'],username:'6d7ea127b8a100ac547da463',credential:'H9rDYVzu8bcXz5D9'}];"
+    + "var conns=[],last=0;function start(){var p=new Peer(A.id(),{config:{iceServers:ICE}});"
     + "p.on('open',function(){A.status('pronto, aguardando o computador abrir o link')});"
     + "p.on('connection',function(c){c.on('open',function(){conns.push(c);A.status('computador conectado')});c.on('close',function(){var i=conns.indexOf(c);if(i>=0)conns.splice(i,1);A.status('computador desconectou')})});"
     + "p.on('disconnected',function(){setTimeout(function(){try{p.reconnect()}catch(e){}},2000)});"
